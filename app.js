@@ -500,14 +500,13 @@ function wireView(id) {
   const data = latestWireData[id];
 
   if (!data) {
-    return { cls: "waiting", text: "Waiting for data", reading: "NO DATA YET", raw: "--", isFault: false };
+    return { cls: "waiting", text: "Waiting for data", raw: "--", isFault: false };
   }
 
   if (!deviceOnline()) {
     return {
       cls: "waiting",
       text: "No device data",
-      reading: "LAST: " + (data.connected ? "OK" : "FAULT"),
       raw: data.raw,
       isFault: false
     };
@@ -516,7 +515,6 @@ function wireView(id) {
   return {
     cls: data.connected ? "connected" : "fault",
     text: data.connected ? "Connected" : "Continuity Loss",
-    reading: data.connected ? "CONTINUITY OK" : "FAULT DETECTED",
     raw: data.raw,
     isFault: !data.connected
   };
@@ -565,7 +563,6 @@ function renderWires() {
             <span class="status ${v.cls}" id="status-${id}">${v.text}</span>
             <span class="ch-tag mono">CH ${w.channel}</span>
           </div>
-          <div class="voltage" id="reading-${id}">${esc(v.reading)}</div>
           <div class="wire-details">
             ${showRaw ? `<span>Input: <b class="mono" id="raw-${id}">${esc(v.raw)}</b></span>` : `<span>Mode: <b>Field check</b></span>`}
             <span>Slot: <b class="mono">${w.channel}/${settings.maxChannels}</b></span>
@@ -589,8 +586,6 @@ function updateWireCard(channel) {
   const statusEl = $(`status-${id}`);
   statusEl.className = `status ${v.cls}`;
   statusEl.textContent = v.text;
-  const readingEl = $(`reading-${id}`);
-  if (readingEl) readingEl.textContent = v.reading;
   const rawEl = $(`raw-${id}`);
   if (rawEl) rawEl.textContent = v.raw;
 }
