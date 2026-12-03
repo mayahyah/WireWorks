@@ -56,31 +56,21 @@ h1, h2, h3 {
   display: none !important;
 }
 
-/* Brand "W" logo mark */
-.logo-w {
+/* Brand logo image */
+.logo-img {
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: linear-gradient(145deg, #2563eb 0%, #1e3a8a 100%);
-  color: #ffffff;
-  font-family: "Bricolage Grotesque", "Instrument Sans", sans-serif;
-  font-weight: 700;
-  font-size: 20px;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  object-fit: contain;
   flex: none;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.25);
+  display: block;
   user-select: none;
 }
 
-.logo-w.lg {
+.logo-img.lg {
   width: 48px;
   height: 48px;
   border-radius: 13px;
-  font-size: 25px;
 }
 
 /* Role accents */
