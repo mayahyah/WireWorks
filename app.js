@@ -373,7 +373,6 @@ logoutBtn.addEventListener("click", () => {
   currentUser = null;
   latestWireData = {};
   previousStatuses = {};
-  acknowledgedFaults = {};
   faultsOnlyFilter = false;
   pendingDeleteChannel = null;
   pendingTests = {};
@@ -404,12 +403,12 @@ function applyRoleLayout() {
     $("roleBannerDesc").textContent = "Operational view for managing wire channels, polling interval, Technician & System Management alerts, and CSV exports.";
     $("wireSectionTitle").textContent = "Managed wire lines";
   } else {
-      document.body.classList.add("role-technician");
-      badge.classList.add("technician");
-      $("roleBannerTitle").textContent = "Technician Field Workspace";
-      $("roleBannerDesc").textContent = "Field triage view to filter faults, test continuity, and export CSV logs.";
-      $("wireSectionTitle").textContent = "Field wire continuity";
-    }
+    document.body.classList.add("role-technician");
+    badge.classList.add("technician");
+    $("roleBannerTitle").textContent = "Technician Field Workspace";
+    $("roleBannerDesc").textContent = "Field triage view to filter faults, test continuity, and export CSV logs.";
+    $("wireSectionTitle").textContent = "Field wire continuity";
+  }
 
   addWireBtn.classList.toggle("hidden", !canManageWires());
   openSettingsBtn.classList.toggle("hidden", !canEditSystemSettings());
@@ -449,7 +448,6 @@ function initializeDashboard() {
 }
 
 function applySettingsLabels() {
-
   $("intervalBadge").textContent =
     `Interval: ${settings.detectionIntervalSec}s`;
 
@@ -457,7 +455,7 @@ function applySettingsLabels() {
     "Continuity Monitoring Active";
 
   $("maxChannelsLabel").textContent =
-  `${settings.maxChannels} Configured`;
+    `${settings.maxChannels} Configured`;
 
   $("detectionMeta").textContent =
     `Detection every ${settings.detectionIntervalSec}s`;
@@ -475,19 +473,14 @@ function applySettingsLabels() {
   if (!currentUser) return;
 
   if (isAdmin()) {
-
     $("roleNotice").textContent =
       `Admin mode: manage up to ${settings.maxChannels} channels, MQTT communication settings, email notifications, and system records.`;
-
   } else if (isSystemManagement()) {
-
     $("roleNotice").textContent =
       `System Maintenance mode: manage wire channels, continuity monitoring settings, email notifications, and testing records.`;
-
   } else {
-
     $("roleNotice").textContent =
-      `Technician mode: monitor continuity faults, acknowledge detected issues, and export monitoring records.`;
+      `Technician mode: monitor continuity faults and export monitoring records.`;
   }
 }
 
@@ -627,18 +620,6 @@ function updateSummary() {
     : "No active faults";
   $("faultSummaryCard").classList.toggle("alert", faulty > 0);
 }
-
-  const freeSlots = Math.max(0, settings.maxChannels - wires.length);
-  $("totalWires").textContent = String(wires.length);
-  $("freeChannelsMeta").textContent = `${freeSlots} of ${settings.maxChannels} channels free`;
-  $("connectedCount").textContent = String(connected);
-  $("faultCount").textContent = String(faulty);
-  $("ackCountLabel").textContent = `${ackCount} ack`;
-  $("faultSummaryMeta").textContent = faulty > 0
-    ? `${faulty} fault${faulty > 1 ? "s" : ""} (${ackCount} acknowledged)`
-    : "No active faults";
-  $("faultSummaryCard").classList.toggle("alert", faulty > 0);
-
 
 // ==========================================
 // ADD / RENAME / DELETE WIRES
@@ -792,7 +773,6 @@ wireList.addEventListener("click", event => {
     wires = wires.filter(w => w.channel !== channel);
     delete latestWireData[`wire${channel}`];
     delete previousStatuses[`wire${channel}`];
-    delete acknowledgedFaults[`wire${channel}`];
     pendingDeleteChannel = null;
     saveWires();
 
@@ -878,7 +858,6 @@ settingsForm.addEventListener("submit", event => {
       outOfRange.forEach(w => {
         delete latestWireData[`wire${w.channel}`];
         delete previousStatuses[`wire${w.channel}`];
-        delete acknowledgedFaults[`wire${w.channel}`];
       });
       saveWires();
     }
@@ -996,8 +975,8 @@ async function dispatchFaultNotifications(label, isTest = false) {
     voltage: "Continuity lost (digital check)",
     detected_at: new Date().toLocaleString(),
     message: isTest
-    ? "Test notification from WireWorks."
-    : "A continuity loss has been detected on a monitored wire channel."
+      ? "Test notification from WireWorks."
+      : "A continuity loss has been detected on a monitored wire channel."
   };
 
   const sentRoles = [];
@@ -1163,8 +1142,6 @@ function processTelemetryItem(item) {
   const result = connected ? "Continuity detected" : "Continuity loss";
   const changed = oldStatus !== newStatus;
 
-  if (connected) delete acknowledgedFaults[id];
-
   const tester = pendingTests[id];
   if (tester) {
     delete pendingTests[id];
@@ -1278,7 +1255,6 @@ clearHistoryBtn.addEventListener("click", () => {
     return;
   }
   history = [];
-  acknowledgedFaults = {};
   storageRemove("wireworks_history");
   renderHistory();
   renderWires();
