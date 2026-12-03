@@ -26,9 +26,9 @@ const accounts = {
 };
 
 // EmailJS credentials
-const EMAILJS_PUBLIC_KEY = "pFQlphK6g0zcxDqYN";
-const EMAILJS_SERVICE_ID = "service_mnczu4s";
-const EMAILJS_TEMPLATE_ID = "template_lrz2pr9";
+const EMAILJS_PUBLIC_KEY = "KCLd08yNcvXekZe3a";
+const EMAILJS_SERVICE_ID = "service_wi9irho";
+const EMAILJS_TEMPLATE_ID = "template_bwnonst";
 
 if (typeof emailjs !== "undefined") {
   try {
