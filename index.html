@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WireWorks | Wire Monitor</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+
+  <script src="https://unpkg.com/mqtt@5.10.3/dist/mqtt.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+</head>
+<body>
+
+  <!-- LOGIN VIEW -->
+  <div id="loginPage" class="login-page">
+    <form id="loginForm" class="login-card" novalidate>
+      <div class="login-head">
+        <span class="logo-w lg" aria-hidden="true">W</span>
+        <div>
+          <h1>WireWorks</h1>
+          <p class="tagline">Low-voltage wire fault detection</p>
+        </div>
+      </div>
+
+      <label for="username">Username</label>
+      <input id="username" required placeholder="Enter username" autocomplete="username">
+
+      <label for="password">Password</label>
+      <input id="password" type="password" required placeholder="Enter password" autocomplete="current-password">
+
+      <button type="submit" class="wide">Sign in</button>
+      <p id="loginError" class="error" role="alert"></p>
+
+      <details>
+        <summary>Demo accounts</summary>
+        Admin: <span class="mono">admin</span> / <span class="mono">admin123</span><br>
+        System Management: <span class="mono">staff</span> / <span class="mono">staff123</span><br>
+        Technician: <span class="mono">technician</span> / <span class="mono">tech123</span>
+        <div class="demo-fills">
+          <button type="button" class="demo-chip" data-fill="admin">Admin</button>
+          <button type="button" class="demo-chip" data-fill="staff">System Management</button>
+          <button type="button" class="demo-chip" data-fill="technician">Technician</button>
+        </div>
+      </details>
+    </form>
+  </div>
+
+  <!-- DASHBOARD VIEW -->
+  <div id="dashboardPage" class="hidden">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo-w" aria-label="WireWorks logo">W</span>
+        <div>
+          <div class="brand-title-row">
+            <h1>WireWorks</h1>
+            <span class="sys-tag">TELEMETRY</span>
+          </div>
+          <div class="brand-sub">
+            <span class="pulse-pill" id="intervalBadge">Interval: 5s</span>
+            <span class="pulse-pill" id="thresholdBadge">Continuity Monitoring Active</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="user-area">
+        <span id="userDisplay" class="role-pill"></span>
+        <button id="openSettingsBtn" class="secondary sm hidden" type="button">Settings</button>
+        <button id="logoutBtn" class="secondary sm" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="role-banner" aria-label="Role workspace summary">
+        <div class="role-banner-copy">
+          <div class="role-banner-title" id="roleBannerTitle">Role workspace</div>
+          <div class="role-banner-desc" id="roleBannerDesc"></div>
+        </div>
+        <div class="notif-strip">
+          <span class="mail-tag">Technician: <b class="mono" id="techEmailBadge">--</b></span>
+          <span class="mail-tag">System Mgmt: <b class="mono" id="mgmtEmailBadge">--</b></span>
+        </div>
+      </section>
+
+      <section class="summary-grid" aria-label="System summary">
+        <div class="summary-card">
+          <div class="summary-top">
+            <span>Active wires</span>
+            <span class="mono kpi-cap" id="maxChannelsLabel">Max 8</span>
+          </div>
+          <strong id="totalWires">0</strong>
+          <div class="summary-meta" id="freeChannelsMeta">0 of 8 channels free</div>
+        </div>
+
+        <div class="summary-card ok-tint">
+          <div class="summary-top">
+            <span>Connected</span>
+            <span class="kpi-dot ok-dot" aria-hidden="true"></span>
+          </div>
+          <strong id="connectedCount">0</strong>
+          <div class="summary-meta">Nominal continuity</div>
+        </div>
+
+        <div class="summary-card" id="faultSummaryCard">
+          <div class="summary-top">
+            <span>Faulty</span>
+            <span class="mono kpi-cap" id="ackCountLabel">0 ack</span>
+          </div>
+          <strong id="faultCount">0</strong>
+          <div class="summary-meta" id="faultSummaryMeta">No active faults</div>
+        </div>
+
+        <div class="summary-card">
+          <div class="summary-top">
+            <span>Broker link</span>
+            <span class="mono kpi-cap" id="nextScanCountdown">--</span>
+          </div>
+          <strong id="mqttStatus">Connecting...</strong>
+          <div class="summary-meta" id="detectionMeta">Detection every 5s</div>
+        </div>
+      </section>
+
+      <section class="section-heading">
+        <div>
+          <h2 id="wireSectionTitle">Wire status</h2>
+          <p id="roleNotice" class="notice"></p>
+        </div>
+        <div class="actions">
+          <button id="faultsOnlyToggleBtn" class="secondary hidden" type="button">Show faults only</button>
+          <button id="testAllBtn" class="secondary" type="button">Test all wires</button>
+          <button id="addWireBtn" type="button">Add / manage wires</button>
+        </div>
+      </section>
+
+      <section id="wireGrid" class="wire-grid" aria-live="polite"></section>
+
+      <section class="history-section">
+        <div class="section-heading">
+          <div>
+            <h2>Fault detection history</h2>
+            <p>Every wire status change, newest first.</p>
+          </div>
+          <div class="actions">
+            <select id="historyFilterSelect" class="filter-select" aria-label="Filter history">
+              <option value="ALL">All entries</option>
+              <option value="FAULT">Faults only</option>
+              <option value="CONNECTED">Connected only</option>
+            </select>
+            <button id="exportLogBtn" class="secondary" type="button">Export log</button>
+            <button id="exportFaultBtn" class="secondary" type="button">Export fault record</button>
+            <button id="clearHistoryBtn" class="danger" type="button">Clear history</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date and time</th>
+                <th>Wire</th>
+                <th>Channel</th>
+                <th>Status</th>
+                <th>Detection Result</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody">
+              <tr><td colspan="6">No history yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ADD / RENAME / DELETE WIRES DIALOG -->
+  <dialog id="manageDialog" aria-labelledby="manageTitle">
+    <div class="dialog-head">
+      <div>
+        <h2 id="manageTitle">Manage wires</h2>
+        <p class="notice">Add a wire to a free channel, or rename and delete existing wires.</p>
+      </div>
+      <button type="button" class="secondary icon-close" id="closeManageX" aria-label="Close">✕</button>
+    </div>
+
+    <form id="addWireForm" class="add-form">
+      <input id="newWireName" maxlength="24" required placeholder="Wire name, e.g. Garage lights" aria-label="New wire name">
+      <select id="newWireChannel" aria-label="Channel"></select>
+      <button type="submit">Add wire</button>
+    </form>
+
+    <div id="wireList"></div>
+    <p id="manageMsg" class="msg" role="status"></p>
+
+    <div class="dialog-foot">
+      <button id="closeManageBtn" class="secondary" type="button">Done</button>
+    </div>
+  </dialog>
+
+  <!-- SETTINGS DIALOG -->
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <div class="dialog-head">
+      <div>
+        <h2 id="settingsTitle">Settings</h2>
+        <p class="notice">Configure channels, polling interval, MQTT broker, and EmailJS alerts.</p>
+      </div>
+      <button type="button" class="secondary icon-close" id="closeSettingsX" aria-label="Close">✕</button>
+    </div>
+
+    <form id="settingsForm">
+      <div class="settings-grid">
+        <div class="field-card" id="maxChannelsCard">
+          <label for="maxChannelsInput">Maximum channels</label>
+          <input id="maxChannelsInput" type="number" min="1" max="16" step="1" required>
+          <p class="field-hint">Maximum number of wire channels to be monitored. Actual hardware capacity depends on available ESP32 pins and circuit configuration.</p>
+        </div>
+
+        <div class="field-card" id="detectionIntervalCard">
+          <label for="detectionIntervalInput">Detection interval (seconds)</label>
+          <input id="detectionIntervalInput" type="number" min="1" max="60" step="1" required>
+          <p class="field-hint">Allowed range: 1 to 60 seconds.</p>
+        </div>
+
+        <div class="field-card" id="brokerUrlCard">
+          <label for="brokerUrlInput">MQTT Broker WebSocket URL</label>
+          <input id="brokerUrlInput" type="url" required placeholder="wss://broker.hivemq.com:8884/mqtt">
+          <p class="field-hint">Admin broker endpoint for live wire telemetry.</p>
+        </div>
+
+        <div class="field-card">
+          <label for="technicianEmailInput">Technician email</label>
+          <input id="technicianEmailInput" type="email" required placeholder="technician@example.com">
+          <label class="check-row">
+            <input id="notifyTechnicianCheck" type="checkbox">
+            <span>Email Technician on fault</span>
+          </label>
+        </div>
+
+        <div class="field-card">
+          <label for="managementEmailInput">System Management email</label>
+          <input id="managementEmailInput" type="email" required placeholder="hermanorachelle94@gmail.com">
+          <label class="check-row">
+            <input id="notifyManagementCheck" type="checkbox">
+            <span>Email System Management on fault</span>
+          </label>
+        </div>
+      </div>
+
+      <p id="settingsMsg" class="msg" role="status"></p>
+
+      <div class="dialog-foot">
+        <button id="resetSettingsBtn" class="secondary" type="button">Reset defaults</button>
+        <button id="cancelSettingsBtn" class="secondary" type="button">Cancel</button>
+        <button id="saveSettingsBtn" type="submit">Save settings</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
