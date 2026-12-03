@@ -261,7 +261,7 @@ function canManageWires() {
 }
 
 function canEditSystemSettings() {
-  return isAdmin() || isSystemManagement();
+  return isAdmin();
 }
 
 function canClearRecords() {
@@ -269,7 +269,7 @@ function canClearRecords() {
 }
 
 function canSendTestEmail() {
-  return isAdmin() || isSystemManagement();
+  return isAdmin();
 }
 
 // ==========================================
