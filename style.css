@@ -73,6 +73,31 @@ h1, h2, h3 {
   border-radius: 13px;
 }
 
+/* Star-inspired solid letter colors (Purple, Yellow, Green) */
+.login-card .brand-wordmark .c-purple {
+  color: #b84bc9;
+}
+
+.login-card .brand-wordmark .c-yellow {
+  color: #c99600;
+}
+
+.login-card .brand-wordmark .c-green {
+  color: #26992d;
+}
+
+.topbar .brand .brand-wordmark .c-purple {
+  color: #d377e2;
+}
+
+.topbar .brand .brand-wordmark .c-yellow {
+  color: #fbe04e;
+}
+
+.topbar .brand .brand-wordmark .c-green {
+  color: #75e153;
+}
+
 /* Role accents */
 body.role-admin .topbar {
   border-bottom: 2px solid #2563eb;
