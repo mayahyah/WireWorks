@@ -230,8 +230,10 @@ input:disabled, select:disabled {
   place-items: center;
   padding: 24px 16px;
   background:
-    radial-gradient(880px 420px at 18% 0%, rgba(37, 99, 235, 0.2), transparent 60%),
-    radial-gradient(760px 400px at 85% 100%, rgba(5, 150, 105, 0.12), transparent 60%),
+    radial-gradient(640px 360px at 14% 16%, rgba(211, 119, 226, 0.24), transparent 62%),
+    radial-gradient(580px 340px at 86% 18%, rgba(251, 224, 78, 0.20), transparent 60%),
+    radial-gradient(680px 380px at 78% 88%, rgba(117, 225, 83, 0.18), transparent 62%),
+    radial-gradient(520px 300px at 22% 86%, rgba(102, 136, 232, 0.22), transparent 60%),
     var(--navy);
 }
 
