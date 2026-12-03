@@ -73,7 +73,6 @@ let currentUser = null;
 let mqttClient = null;
 let latestWireData = {};
 let previousStatuses = {};
-let acknowledgedFaults = {};
 let faultsOnlyFilter = false;
 let historyFilterMode = "ALL";
 let pendingDeleteChannel = null;
@@ -405,12 +404,12 @@ function applyRoleLayout() {
     $("roleBannerDesc").textContent = "Operational view for managing wire channels, polling interval, Technician & System Management alerts, and CSV exports.";
     $("wireSectionTitle").textContent = "Managed wire lines";
   } else {
-    document.body.classList.add("role-technician");
-    badge.classList.add("technician");
-    $("roleBannerTitle").textContent = "Technician Field Workspace";
-    $("roleBannerDesc").textContent = "Field triage view to filter faults, acknowledge active faults, test continuity, report faults, and export CSV logs.";
-    $("wireSectionTitle").textContent = "Field wire continuity";
-  }
+      document.body.classList.add("role-technician");
+      badge.classList.add("technician");
+      $("roleBannerTitle").textContent = "Technician Field Workspace";
+      $("roleBannerDesc").textContent = "Field triage view to filter faults, test continuity, and export CSV logs.";
+      $("wireSectionTitle").textContent = "Field wire continuity";
+    }
 
   addWireBtn.classList.toggle("hidden", !canManageWires());
   openSettingsBtn.classList.toggle("hidden", !canEditSystemSettings());
@@ -558,17 +557,6 @@ function renderWires() {
     const v = wireView(id);
     const showEdit = canManageWires();
     const showRaw = isAdmin() || isSystemManagement();
-    const ackInfo = v.isFault ? acknowledgedFaults[id] : null;
-
-    const ackBadge = ackInfo
-      ? `<span class="ack-pill" title="Acknowledged at ${esc(ackInfo.at)}">Ack: ${esc(ackInfo.by)}</span>`
-      : "";
-
-    const extraBtn = isTechnician() && v.isFault
-      ? (!ackInfo
-          ? `<button type="button" class="secondary ack-wire-btn" data-ack="${w.channel}">Ack fault</button>`
-          : `<button type="button" class="secondary report-wire-btn" data-report="${w.channel}">Notify alert</button>`)
-      : "";
 
     return `
       <article class="wire-card ${v.cls}" id="card-${id}" style="--wire:${esc(wireColor(w.channel))}">
@@ -582,7 +570,6 @@ function renderWires() {
           </div>
           <div class="wire-status-row">
             <span class="status ${v.cls}" id="status-${id}">${v.text}</span>
-            ${ackBadge}
             <span class="ch-tag mono">CH ${w.channel}</span>
           </div>
           <div class="voltage" id="reading-${id}">${esc(v.reading)}</div>
@@ -593,7 +580,6 @@ function renderWires() {
         </div>
         <div class="card-actions">
           <button type="button" class="test-wire-btn secondary" data-wire="${id}">Test wire</button>
-          ${extraBtn}
         </div>
       </article>`;
   }).join("");
@@ -619,7 +605,6 @@ function updateWireCard(channel) {
 function updateSummary() {
   let connected = 0;
   let faulty = 0;
-  let ackCount = 0;
 
   wires.forEach(w => {
     const id = `wire${w.channel}`;
@@ -629,9 +614,19 @@ function updateSummary() {
       connected++;
     } else {
       faulty++;
-      if (acknowledgedFaults[id]) ackCount++;
     }
   });
+
+  const freeSlots = Math.max(0, settings.maxChannels - wires.length);
+  $("totalWires").textContent = String(wires.length);
+  $("freeChannelsMeta").textContent = `${freeSlots} of ${settings.maxChannels} channels free`;
+  $("connectedCount").textContent = String(connected);
+  $("faultCount").textContent = String(faulty);
+  $("faultSummaryMeta").textContent = faulty > 0
+    ? `${faulty} active fault${faulty > 1 ? "s" : ""}`
+    : "No active faults";
+  $("faultSummaryCard").classList.toggle("alert", faulty > 0);
+}
 
   const freeSlots = Math.max(0, settings.maxChannels - wires.length);
   $("totalWires").textContent = String(wires.length);
@@ -643,7 +638,7 @@ function updateSummary() {
     ? `${faulty} fault${faulty > 1 ? "s" : ""} (${ackCount} acknowledged)`
     : "No active faults";
   $("faultSummaryCard").classList.toggle("alert", faulty > 0);
-}
+
 
 // ==========================================
 // ADD / RENAME / DELETE WIRES
@@ -925,26 +920,6 @@ wireGrid.addEventListener("click", event => {
   const edit = event.target.closest(".edit-wire-btn");
   if (edit && canManageWires()) {
     openManageModal(Number(edit.dataset.channel));
-    return;
-  }
-
-  const ackBtn = event.target.closest("[data-ack]");
-  if (ackBtn && isTechnician()) {
-    const ch = Number(ackBtn.dataset.ack);
-    const id = `wire${ch}`;
-    const who = currentUser ? currentUser.username : "technician";
-    const at = new Date().toLocaleTimeString();
-    acknowledgedFaults[id] = { by: who, at };
-    addHistory(ch, "FAULT", "Fault acknowledged", `Acknowledged by ${who}`);
-    renderWires();
-    showToast(`Acknowledged fault on ${wireName(ch)} (CH ${ch}).`, "ok");
-    return;
-  }
-
-  const reportBtn = event.target.closest("[data-report]");
-  if (reportBtn && isTechnician()) {
-    const ch = Number(reportBtn.dataset.report);
-    dispatchFaultNotifications(`${wireName(ch)} (Channel ${ch}) — Field Report`);
     return;
   }
 
