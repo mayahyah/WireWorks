@@ -1,3 +1,30 @@
+// ==========================================
+// FIREBASE FIRESTORE CONFIGURATION
+// ==========================================
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT_ID.appspot.com",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId: "YOUR_APP_ID"
+};
+
+let db = null;
+if (typeof firebase !== "undefined") {
+  try {
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    db = firebase.firestore();
+  } catch (err) {
+    console.error("Firebase init failed:", err);
+  }
+}
+
+// ==========================================
+// CONSTANTS & DEFAULTS
+// ==========================================
 const DEFAULT_BROKER_URL = "wss://broker.hivemq.com:8884/mqtt";
 const TELEMETRY_TOPIC = "wireworks/bsit-demo-7f3a91c2/telemetry";
 const COMMAND_TOPIC = "wireworks/bsit-demo-7f3a91c2/commands";
@@ -19,7 +46,8 @@ const WIRE_COLORS = [
   "#ea580c", "#0d9488", "#4f46e5", "#78716c"
 ];
 
-const accounts = {
+// Fallback demo accounts (used if Firestore users collection is unreachable/empty)
+const fallbackAccounts = {
   admin: { password: "admin123", role: "Admin" },
   staff: { password: "staff123", role: "System Management" },
   technician: { password: "tech123", role: "Technician" }
@@ -39,35 +67,20 @@ if (typeof emailjs !== "undefined") {
 }
 
 // ==========================================
-// SAFE STORAGE & STATE
+// APPLICATION STATE
 // ==========================================
-function storageGet(key) {
-  try {
-    return localStorage.getItem(key);
-  } catch (e) {
-    return null;
-  }
-}
+let settings = {
+  maxChannels: DEFAULT_MAX_CHANNELS,
+  detectionIntervalSec: DEFAULT_DETECTION_INTERVAL_SEC,
+  brokerUrl: DEFAULT_BROKER_URL,
+  technicianEmail: DEFAULT_TECHNICIAN_EMAIL,
+  managementEmail: DEFAULT_MANAGEMENT_EMAIL,
+  notifyTechnician: true,
+  notifyManagement: true
+};
 
-function storageSet(key, val) {
-  try {
-    localStorage.setItem(key, val);
-  } catch (e) {
-    /* ignore */
-  }
-}
-
-function storageRemove(key) {
-  try {
-    localStorage.removeItem(key);
-  } catch (e) {
-    /* ignore */
-  }
-}
-
-let settings = loadSettings();
-let wires = loadWires(settings.maxChannels);
-let history = loadHistory();
+let wires = [];
+let history = [];
 
 let currentUser = null;
 let mqttClient = null;
@@ -85,7 +98,10 @@ let brokerState = "connecting";
 let pendingTests = {};
 let lastEmailAt = {};
 
-function loadSettings() {
+// ==========================================
+// FIRESTORE DATABASE HELPERS
+// ==========================================
+function sanitizeSettings(raw) {
   let maxChannels = DEFAULT_MAX_CHANNELS;
   let detectionIntervalSec = DEFAULT_DETECTION_INTERVAL_SEC;
   let brokerUrl = DEFAULT_BROKER_URL;
@@ -94,61 +110,36 @@ function loadSettings() {
   let notifyTechnician = true;
   let notifyManagement = true;
 
-  try {
-    const raw = JSON.parse(storageGet("wireworks_settings") || "null");
-
-    if (raw && typeof raw === "object") {
-
-      const parsedMax = Number(raw.maxChannels);
-      if (
-        Number.isInteger(parsedMax) &&
-        parsedMax >= 1 &&
-        parsedMax <= HARD_MAX_CHANNELS
-      ) {
-        maxChannels = parsedMax;
-      }
-
-      const parsedInterval = Number(raw.detectionIntervalSec);
-      if (
-        Number.isInteger(parsedInterval) &&
-        parsedInterval >= 1 &&
-        parsedInterval <= 60
-      ) {
-        detectionIntervalSec = parsedInterval;
-      }
-
-      if (
-        typeof raw.brokerUrl === "string" &&
-        raw.brokerUrl.trim()
-      ) {
-        brokerUrl = raw.brokerUrl.trim();
-      }
-
-      if (
-        typeof raw.technicianEmail === "string" &&
-        raw.technicianEmail.trim()
-      ) {
-        technicianEmail = raw.technicianEmail.trim();
-      }
-
-      if (
-        typeof raw.managementEmail === "string" &&
-        raw.managementEmail.trim()
-      ) {
-        managementEmail = raw.managementEmail.trim();
-      }
-
-      if (typeof raw.notifyTechnician === "boolean") {
-        notifyTechnician = raw.notifyTechnician;
-      }
-
-      if (typeof raw.notifyManagement === "boolean") {
-        notifyManagement = raw.notifyManagement;
-      }
+  if (raw && typeof raw === "object") {
+    const parsedMax = Number(raw.maxChannels);
+    if (Number.isInteger(parsedMax) && parsedMax >= 1 && parsedMax <= HARD_MAX_CHANNELS) {
+      maxChannels = parsedMax;
     }
 
-  } catch (e) {
-    console.error(e);
+    const parsedInterval = Number(raw.detectionIntervalSec);
+    if (Number.isInteger(parsedInterval) && parsedInterval >= 1 && parsedInterval <= 60) {
+      detectionIntervalSec = parsedInterval;
+    }
+
+    if (typeof raw.brokerUrl === "string" && raw.brokerUrl.trim()) {
+      brokerUrl = raw.brokerUrl.trim();
+    }
+
+    if (typeof raw.technicianEmail === "string" && raw.technicianEmail.trim()) {
+      technicianEmail = raw.technicianEmail.trim();
+    }
+
+    if (typeof raw.managementEmail === "string" && raw.managementEmail.trim()) {
+      managementEmail = raw.managementEmail.trim();
+    }
+
+    if (typeof raw.notifyTechnician === "boolean") {
+      notifyTechnician = raw.notifyTechnician;
+    }
+
+    if (typeof raw.notifyManagement === "boolean") {
+      notifyManagement = raw.notifyManagement;
+    }
   }
 
   return {
@@ -162,62 +153,134 @@ function loadSettings() {
   };
 }
 
-function saveSettings() {
-  storageSet("wireworks_settings", JSON.stringify(settings));
+async function seedDefaultUsersIfNeeded() {
+  if (!db) return;
+  try {
+    const snap = await db.collection("users").limit(1).get();
+    if (snap.empty) {
+      const batch = db.batch();
+      Object.entries(fallbackAccounts).forEach(([username, info]) => {
+        batch.set(db.collection("users").doc(username), {
+          username,
+          password: info.password,
+          role: info.role,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+      });
+      await batch.commit();
+    }
+  } catch (err) {
+    console.error("Failed to seed default users:", err);
+  }
 }
 
-function loadWires(maxCh) {
-  let list = [];
+async function loadSettingsFromDB() {
+  if (!db) return;
   try {
-    const saved = JSON.parse(storageGet("wireworks_wires") || "null");
-    if (Array.isArray(saved)) {
-      list = saved
+    const snap = await db.collection("config").doc("settings").get();
+    if (snap.exists) {
+      settings = sanitizeSettings(snap.data());
+    } else {
+      await saveSettingsToDB();
+    }
+  } catch (err) {
+    console.error("Failed to load settings from Firestore:", err);
+  }
+}
+
+async function saveSettingsToDB() {
+  if (!db) return;
+  try {
+    await db.collection("config").doc("settings").set({
+      ...settings,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+  } catch (err) {
+    console.error("Failed to save settings to Firestore:", err);
+    throw err;
+  }
+}
+
+async function loadWiresFromDB() {
+  if (!db) return;
+  try {
+    const snap = await db.collection("wires").orderBy("channel", "asc").get();
+    if (!snap.empty) {
+      wires = snap.docs
+        .map(doc => doc.data())
         .filter(w =>
           w &&
           Number.isInteger(w.channel) &&
           w.channel >= 1 &&
-          w.channel <= maxCh &&
+          w.channel <= settings.maxChannels &&
           typeof w.name === "string" &&
           w.name.trim().length > 0
         )
-        .map(w => ({ channel: w.channel, name: w.name.trim().slice(0, 24) }));
-    }
-  } catch (e) {
-    /* start from an empty list */
-  }
-
-  // One-time migration: older versions only registered 4 wires, so telemetry for
-  // channels 5-8 was silently dropped. Register every hardware channel once.
-  if (storageGet("wireworks_seeded_v2") !== "1") {
-    for (let ch = 1; ch <= maxCh; ch++) {
-      if (!list.some(w => w.channel === ch)) {
-        list.push({ channel: ch, name: `Wire ${ch}` });
+        .map(w => ({ channel: w.channel, name: w.name.trim().slice(0, 24) }))
+        .sort((a, b) => a.channel - b.channel);
+    } else {
+      // Seed default channels 1..maxChannels if collection is empty
+      const batch = db.batch();
+      const seeded = [];
+      for (let ch = 1; ch <= settings.maxChannels; ch++) {
+        const wireObj = { channel: ch, name: `Wire ${ch}` };
+        seeded.push(wireObj);
+        batch.set(db.collection("wires").doc(`ch_${ch}`), {
+          ...wireObj,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
       }
+      await batch.commit();
+      wires = seeded;
     }
-    storageSet("wireworks_wires", JSON.stringify(list));
-    storageSet("wireworks_seeded_v2", "1");
+  } catch (err) {
+    console.error("Failed to load wires from Firestore:", err);
   }
-
-  return list.sort((a, b) => a.channel - b.channel);
 }
 
-function saveWires() {
-  storageSet("wireworks_wires", JSON.stringify(wires));
+async function saveWireToDB(channel, name) {
+  if (!db) return;
+  await db.collection("wires").doc(`ch_${channel}`).set({
+    channel,
+    name,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
 }
 
-function loadHistory() {
+async function deleteWireFromDB(channel) {
+  if (!db) return;
+  await db.collection("wires").doc(`ch_${channel}`).delete();
+}
+
+async function loadHistoryFromDB() {
+  if (!db) return;
   try {
-    const saved = JSON.parse(storageGet("wireworks_history") || "[]");
-    return Array.isArray(saved) ? saved : [];
-  } catch (e) {
-    return [];
+    const snap = await db.collection("history")
+      .orderBy("timestamp", "desc")
+      .limit(MAX_HISTORY)
+      .get();
+    history = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  } catch (err) {
+    console.error("Failed to load history from Firestore:", err);
   }
 }
 
-function saveHistory() {
-  storageSet("wireworks_history", JSON.stringify(history));
+async function clearHistoryFromDB() {
+  if (!db) return;
+  const snap = await db.collection("history").get();
+  if (snap.empty) return;
+
+  // Firestore batches support up to 500 operations
+  for (let i = 0; i < snap.docs.length; i += 450) {
+    const batch = db.batch();
+    snap.docs.slice(i, i + 450).forEach(doc => batch.delete(doc.ref));
+    await batch.commit();
+  }
 }
 
+// ==========================================
+// UTILITY HELPERS
+// ==========================================
 function wireColor(channel) {
   return WIRE_COLORS[(channel - 1) % WIRE_COLORS.length];
 }
@@ -326,12 +389,12 @@ function showToast(message, type = "info") {
 }
 
 // ==========================================
-// LOGIN & LOGOUT
+// LOGIN & LOGOUT (FIRESTORE AUTHENTICATION)
 // ==========================================
 document.querySelectorAll("[data-fill]").forEach(btn => {
   btn.addEventListener("click", () => {
     const key = btn.dataset.fill;
-    const acc = accounts[key];
+    const acc = fallbackAccounts[key];
     if (!acc) return;
     $("username").value = key;
     $("password").value = acc.password;
@@ -339,28 +402,68 @@ document.querySelectorAll("[data-fill]").forEach(btn => {
   });
 });
 
-loginForm.addEventListener("submit", event => {
+loginForm.addEventListener("submit", async event => {
   event.preventDefault();
   const username = $("username").value.trim();
   const password = $("password").value;
-  const account = accounts[username];
+  const submitBtn = loginForm.querySelector('button[type="submit"]');
 
-  if (!account || account.password !== password) {
-    loginError.textContent = "Invalid username or password.";
+  if (!username || !password) {
+    loginError.textContent = "Enter both username and password.";
     return;
   }
 
-  currentUser = { username, role: account.role };
-  faultsOnlyFilter = false;
-  historyFilterMode = "ALL";
-  historyFilterSelect.value = "ALL";
-  loginError.textContent = "";
-  loginPage.classList.add("hidden");
-  dashboardPage.classList.remove("hidden");
+  submitBtn.disabled = true;
+  loginError.textContent = "Signing in...";
 
-  applyRoleLayout();
-  initializeDashboard();
-  showToast(`Signed in as ${currentUser.role}.`, "ok");
+  try {
+    let authenticatedUser = null;
+
+    if (db) {
+      await seedDefaultUsersIfNeeded();
+      const userDoc = await db.collection("users").doc(username).get();
+      if (userDoc.exists && userDoc.data().password === password) {
+        authenticatedUser = {
+          username,
+          role: userDoc.data().role || "Technician"
+        };
+      }
+    } else if (fallbackAccounts[username] && fallbackAccounts[username].password === password) {
+      authenticatedUser = {
+        username,
+        role: fallbackAccounts[username].role
+      };
+    }
+
+    if (!authenticatedUser) {
+      loginError.textContent = "Invalid username or password.";
+      return;
+    }
+
+    currentUser = authenticatedUser;
+    faultsOnlyFilter = false;
+    historyFilterMode = "ALL";
+    historyFilterSelect.value = "ALL";
+    loginError.textContent = "";
+
+    await Promise.all([
+      loadSettingsFromDB(),
+      loadWiresFromDB(),
+      loadHistoryFromDB()
+    ]);
+
+    loginPage.classList.add("hidden");
+    dashboardPage.classList.remove("hidden");
+
+    applyRoleLayout();
+    initializeDashboard();
+    showToast(`Signed in as ${currentUser.role}.`, "ok");
+  } catch (err) {
+    console.error("Login error:", err);
+    loginError.textContent = "Database error during sign in. Check Firebase setup.";
+  } finally {
+    submitBtn.disabled = false;
+  }
 });
 
 logoutBtn.addEventListener("click", () => {
@@ -414,7 +517,7 @@ function applyRoleLayout() {
   openSettingsBtn.classList.toggle("hidden", !canEditSystemSettings());
   clearHistoryBtn.classList.toggle("hidden", !canClearRecords());
   faultsOnlyToggleBtn.classList.toggle("hidden", !isTechnician());
-  testAllBtn.classList.remove("hidden");   // all roles can run continuity tests
+  testAllBtn.classList.remove("hidden");
   testAllBtn.disabled = false;
 
   $("maxChannelsCard").classList.toggle("hidden", !isAdmin());
@@ -474,7 +577,7 @@ function applySettingsLabels() {
 
   if (isAdmin()) {
     $("roleNotice").textContent =
-      `Admin mode: manage up to ${settings.maxChannels} channels, MQTT communication settings, email notifications, and system records.`;
+      `Admin mode: manage up to ${settings.maxChannels} channels, MQTT communication settings, email notifications, and database records.`;
   } else if (isSystemManagement()) {
     $("roleNotice").textContent =
       `System Maintenance mode: manage wire channels, continuity monitoring settings, email notifications, and testing records.`;
@@ -491,7 +594,6 @@ function deviceOnline() {
   return lastTelemetryAt > 0 && (Date.now() - lastTelemetryAt) <= STALE_AFTER_MS;
 }
 
-// Returns the latest reading only while the ESP32 is actually sending data.
 function liveData(id) {
   return deviceOnline() ? latestWireData[id] : null;
 }
@@ -617,7 +719,7 @@ function updateSummary() {
 }
 
 // ==========================================
-// ADD / RENAME / DELETE WIRES
+// ADD / RENAME / DELETE WIRES (FIRESTORE)
 // ==========================================
 function showManageMsg(text, ok = false) {
   manageMsg.textContent = text;
@@ -694,7 +796,7 @@ addWireBtn.addEventListener("click", () => openManageModal(null));
 $("closeManageBtn").addEventListener("click", () => manageDialog.close());
 $("closeManageX").addEventListener("click", () => manageDialog.close());
 
-addWireForm.addEventListener("submit", event => {
+addWireForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (!canManageWires()) return;
 
@@ -708,18 +810,23 @@ addWireForm.addEventListener("submit", event => {
   if (hasWire(channel)) return showManageMsg("That channel is already in use.");
   if (nameTaken(name, channel)) return showManageMsg("Another wire already uses that name.");
 
-  wires.push({ channel, name });
-  wires.sort((a, b) => a.channel - b.channel);
-  saveWires();
+  try {
+    await saveWireToDB(channel, name);
+    wires.push({ channel, name });
+    wires.sort((a, b) => a.channel - b.channel);
 
-  addWireForm.reset();
-  renderWires();
-  renderManage();
-  showManageMsg(`Added “${name}” on Channel ${channel}.`, true);
-  showToast(`Added “${name}” (Channel ${channel}).`, "ok");
+    addWireForm.reset();
+    renderWires();
+    renderManage();
+    showManageMsg(`Added “${name}” on Channel ${channel}.`, true);
+    showToast(`Added “${name}” (Channel ${channel}).`, "ok");
+  } catch (err) {
+    console.error("Add wire DB error:", err);
+    showManageMsg("Failed to save wire to database.");
+  }
 });
 
-wireList.addEventListener("submit", event => {
+wireList.addEventListener("submit", async event => {
   event.preventDefault();
   if (!canManageWires()) return;
 
@@ -734,15 +841,20 @@ wireList.addEventListener("submit", event => {
   if (wire.name === name) return showManageMsg("No name change detected.");
   if (nameTaken(name, channel)) return showManageMsg("Another wire already uses that name.");
 
-  wire.name = name;
-  saveWires();
-  renderWires();
-  renderManage();
-  showManageMsg(`Renamed Channel ${channel} to “${name}”.`, true);
-  showToast(`Renamed Channel ${channel} to “${name}”.`, "ok");
+  try {
+    await saveWireToDB(channel, name);
+    wire.name = name;
+    renderWires();
+    renderManage();
+    showManageMsg(`Renamed Channel ${channel} to “${name}”.`, true);
+    showToast(`Renamed Channel ${channel} to “${name}”.`, "ok");
+  } catch (err) {
+    console.error("Rename wire DB error:", err);
+    showManageMsg("Failed to update wire name in database.");
+  }
 });
 
-wireList.addEventListener("click", event => {
+wireList.addEventListener("click", async event => {
   if (!canManageWires()) return;
 
   const delBtn = event.target.closest("[data-delete]");
@@ -765,21 +877,26 @@ wireList.addEventListener("click", event => {
     const targetWire = wires.find(w => w.channel === channel);
     const removedName = targetWire ? targetWire.name : `Wire ${channel}`;
 
-    wires = wires.filter(w => w.channel !== channel);
-    delete latestWireData[`wire${channel}`];
-    delete previousStatuses[`wire${channel}`];
-    pendingDeleteChannel = null;
-    saveWires();
+    try {
+      await deleteWireFromDB(channel);
+      wires = wires.filter(w => w.channel !== channel);
+      delete latestWireData[`wire${channel}`];
+      delete previousStatuses[`wire${channel}`];
+      pendingDeleteChannel = null;
 
-    renderWires();
-    renderManage();
-    showManageMsg(`Deleted “${removedName}” from Channel ${channel}.`, true);
-    showToast(`Deleted “${removedName}”.`, "ok");
+      renderWires();
+      renderManage();
+      showManageMsg(`Deleted “${removedName}” from Channel ${channel}.`, true);
+      showToast(`Deleted “${removedName}”.`, "ok");
+    } catch (err) {
+      console.error("Delete wire DB error:", err);
+      showManageMsg("Failed to delete wire from database.");
+    }
   }
 });
 
 // ==========================================
-// SETTINGS (MAX CHANNELS, INTERVAL, BROKER & EMAILJS)
+// SETTINGS (FIRESTORE)
 // ==========================================
 function showSettingsMsg(text, ok = false) {
   settingsMsg.textContent = text;
@@ -816,7 +933,7 @@ $("resetSettingsBtn").addEventListener("click", () => {
   showSettingsMsg("Defaults loaded. Click Save settings to apply.", true);
 });
 
-settingsForm.addEventListener("submit", event => {
+settingsForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (!canEditSystemSettings()) return;
 
@@ -845,46 +962,52 @@ settingsForm.addEventListener("submit", event => {
   }
 
   let removedCount = 0;
-  if (isAdmin()) {
-    const outOfRange = wires.filter(w => w.channel > nextMax);
-    if (outOfRange.length > 0) {
-      removedCount = outOfRange.length;
-      wires = wires.filter(w => w.channel <= nextMax);
-      outOfRange.forEach(w => {
-        delete latestWireData[`wire${w.channel}`];
-        delete previousStatuses[`wire${w.channel}`];
-      });
-      saveWires();
+  try {
+    if (isAdmin()) {
+      const outOfRange = wires.filter(w => w.channel > nextMax);
+      if (outOfRange.length > 0) {
+        removedCount = outOfRange.length;
+        await Promise.all(outOfRange.map(w => deleteWireFromDB(w.channel)));
+        wires = wires.filter(w => w.channel <= nextMax);
+        outOfRange.forEach(w => {
+          delete latestWireData[`wire${w.channel}`];
+          delete previousStatuses[`wire${w.channel}`];
+        });
+      }
     }
+
+    const brokerChanged = isAdmin() && nextBroker !== settings.brokerUrl;
+
+    settings = {
+      maxChannels: nextMax,
+      detectionIntervalSec: nextInterval,
+      brokerUrl: nextBroker || DEFAULT_BROKER_URL,
+      technicianEmail: nextTechEmail || DEFAULT_TECHNICIAN_EMAIL,
+      managementEmail: nextMgmtEmail || DEFAULT_MANAGEMENT_EMAIL,
+      notifyTechnician: nextNotifyTech,
+      notifyManagement: nextNotifyMgmt
+    };
+
+    await saveSettingsToDB();
+    applySettingsLabels();
+    startDetectionLoop();
+    renderWires();
+    publishCommand({ action: "poll", intervalSec: settings.detectionIntervalSec });
+
+    if (brokerChanged) {
+      connectMQTT(true);
+    }
+
+    const note = removedCount > 0
+      ? `Saved (removed ${removedCount} wire(s) above channel ${nextMax}).`
+      : "Settings saved.";
+    showSettingsMsg(note, true);
+    showToast(note, "ok");
+    settingsDialog.close();
+  } catch (err) {
+    console.error("Save settings DB error:", err);
+    showSettingsMsg("Failed to save settings to database.");
   }
-
-  const brokerChanged = isAdmin() && nextBroker !== settings.brokerUrl;
-
-  settings = {
-    maxChannels: nextMax,
-    detectionIntervalSec: nextInterval,
-    brokerUrl: nextBroker || DEFAULT_BROKER_URL,
-    technicianEmail: nextTechEmail || DEFAULT_TECHNICIAN_EMAIL,
-    managementEmail: nextMgmtEmail || DEFAULT_MANAGEMENT_EMAIL,
-    notifyTechnician: nextNotifyTech,
-    notifyManagement: nextNotifyMgmt
-  };
-  saveSettings();
-  applySettingsLabels();
-  startDetectionLoop();
-  renderWires();
-  publishCommand({ action: "poll", intervalSec: settings.detectionIntervalSec });
-
-  if (brokerChanged) {
-    connectMQTT(true);
-  }
-
-  const note = removedCount > 0
-    ? `Saved (removed ${removedCount} wire(s) above channel ${nextMax}).`
-    : "Settings saved.";
-  showSettingsMsg(note, true);
-  showToast(note, "ok");
-  settingsDialog.close();
 });
 
 // ==========================================
@@ -922,8 +1045,6 @@ function publishCommand(command) {
   return true;
 }
 
-// Ask the ESP32 for an immediate reading. The result arrives as normal telemetry
-// (no fake local readings) and is logged as a manual test.
 function requestTest(channels) {
   const who = currentUser ? currentUser.username : "user";
   if (!publishCommand({ action: "test", channels, by: who })) {
@@ -1014,8 +1135,6 @@ function setBrokerStatus(text) {
   if (el) el.textContent = text;
 }
 
-// Combines broker state and ESP32 data freshness into one label,
-// and re-renders the cards when the device goes online/offline.
 function refreshLiveState(force = false) {
   if (!currentUser) return;
   const online = deviceOnline();
@@ -1098,7 +1217,7 @@ function connectMQTT(reconnectFresh = false) {
       if (!currentUser) return;
       refreshLiveState();
       if (isTechnician() && changedAny) {
-        renderWires();            // re-sort so faults float to the top
+        renderWires();
       } else {
         wires.forEach(w => updateWireCard(w.channel));
         updateSummary();
@@ -1109,7 +1228,6 @@ function connectMQTT(reconnectFresh = false) {
   });
 }
 
-// Returns true when the wire's status changed (so the caller can re-render).
 function processTelemetryItem(item) {
   const channel = Number(item.id);
   if (!Number.isInteger(channel) || channel < 1 || channel > HARD_MAX_CHANNELS) {
@@ -1128,8 +1246,6 @@ function processTelemetryItem(item) {
     raw: item.raw !== undefined ? item.raw : (connected ? "HIGH" : "LOW")
   };
 
-  // Channels that are not registered are stored (so they show up the moment
-  // they are added) but they do not create history or emails.
   if (!hasWire(channel)) return false;
 
   const oldStatus = previousStatuses[id];
@@ -1181,7 +1297,7 @@ function startDetectionLoop() {
     if (!currentUser) return;
     secondsUntilScan = Math.max(0, secondsUntilScan - 1);
     $("nextScanCountdown").textContent = `Next: ${secondsUntilScan}s`;
-    refreshLiveState();   // also catches the ESP32 going silent
+    refreshLiveState();
   }, 1000);
 
   detectionTimerId = setInterval(() => {
@@ -1193,21 +1309,31 @@ function startDetectionLoop() {
 }
 
 // ==========================================
-// HISTORY & CSV EXPORTS
+// HISTORY (FIRESTORE) & CSV EXPORTS
 // ==========================================
-function addHistory(channel, status, result = "", note = "") {
-  history.unshift({
+async function addHistory(channel, status, result = "", note = "") {
+  const entry = {
     date: new Date().toLocaleString(),
+    timestamp: Date.now(),
     wire: wireName(channel),
     channel,
     status,
     result,
     note
-  });
+  };
 
+  history.unshift(entry);
   history = history.slice(0, MAX_HISTORY);
-  saveHistory();
   renderHistory();
+
+  if (db) {
+    try {
+      const docRef = await db.collection("history").add(entry);
+      entry.id = docRef.id;
+    } catch (err) {
+      console.error("Failed to save history entry to Firestore:", err);
+    }
+  }
 }
 
 function filteredHistory() {
@@ -1243,17 +1369,23 @@ function renderHistory() {
   }).join("");
 }
 
-clearHistoryBtn.addEventListener("click", () => {
+clearHistoryBtn.addEventListener("click", async () => {
   if (!canClearRecords()) return;
   if (!history.length) {
     showToast("History is already empty.", "info");
     return;
   }
-  history = [];
-  storageRemove("wireworks_history");
-  renderHistory();
-  renderWires();
-  showToast("Cleared detection history.", "ok");
+
+  try {
+    await clearHistoryFromDB();
+    history = [];
+    renderHistory();
+    renderWires();
+    showToast("Cleared detection history.", "ok");
+  } catch (err) {
+    console.error("Clear history DB error:", err);
+    showToast("Failed to clear history in database.", "err");
+  }
 });
 
 function csvCell(value) {
