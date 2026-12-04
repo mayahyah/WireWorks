@@ -2,12 +2,13 @@
 // FIREBASE FIRESTORE CONFIGURATION
 // ==========================================
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.appspot.com",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyA9RcwZHgwyNI1pCudNvaPUWtO_wuAchfs",
+  authDomain: "wireworks-1ecbb.firebaseapp.com",
+  projectId: "wireworks-1ecbb",
+  storageBucket: "wireworks-1ecbb.firebasestorage.app",
+  messagingSenderId: "466024743893",
+  appId: "1:466024743893:web:4b5fa4cfcc398c82e5735c",
+  measurementId: "G-MH3W15J7LF"
 };
 
 let db = null;
