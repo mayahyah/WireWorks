@@ -35,7 +35,7 @@ const DEFAULT_MAX_CHANNELS = 8;
 const DEFAULT_DETECTION_INTERVAL_SEC = 5;
 const DEFAULT_ACTIVE_WIRES = 8;
 const DEFAULT_TECHNICIAN_EMAIL = "technician@example.com";
-const DEFAULT_MANAGEMENT_EMAIL = "management@example.com";
+const DEFAULT_MAINTENANCE_EMAIL = "maintenance@example.com";
 const MAX_HISTORY = 500;
 const STALE_AFTER_MS = 6000;       // no ESP32 telemetry for this long = device offline
 const EMAIL_COOLDOWN_MS = 30000;   // minimum gap between fault emails per wire
@@ -50,7 +50,7 @@ const WIRE_COLORS = [
 // Fallback demo accounts (used if Firestore users collection is unreachable/empty)
 const fallbackAccounts = {
   admin: { password: "admin123", role: "Admin" },
-  staff: { password: "staff123", role: "System Management" },
+  staff: { password: "staff123", role: "System Maintenance" },
   technician: { password: "tech123", role: "Technician" }
 };
 
@@ -75,9 +75,9 @@ let settings = {
   detectionIntervalSec: DEFAULT_DETECTION_INTERVAL_SEC,
   brokerUrl: DEFAULT_BROKER_URL,
   technicianEmail: DEFAULT_TECHNICIAN_EMAIL,
-  managementEmail: DEFAULT_MANAGEMENT_EMAIL,
+  maintenanceEmail: DEFAULT_MAINTENANCE_EMAIL,
   notifyTechnician: true,
-  notifyManagement: true
+  notifyMaintenance: true
 };
 
 let wires = [];
@@ -107,9 +107,9 @@ function sanitizeSettings(raw) {
   let detectionIntervalSec = DEFAULT_DETECTION_INTERVAL_SEC;
   let brokerUrl = DEFAULT_BROKER_URL;
   let technicianEmail = DEFAULT_TECHNICIAN_EMAIL;
-  let managementEmail = DEFAULT_MANAGEMENT_EMAIL;
+  let maintenanceEmail = DEFAULT_MAINTENANCE_EMAIL;
   let notifyTechnician = true;
-  let notifyManagement = true;
+  let notifyMaintenance = true;
 
   if (raw && typeof raw === "object") {
     const parsedMax = Number(raw.maxChannels);
@@ -130,16 +130,16 @@ function sanitizeSettings(raw) {
       technicianEmail = raw.technicianEmail.trim();
     }
 
-    if (typeof raw.managementEmail === "string" && raw.managementEmail.trim()) {
-      managementEmail = raw.managementEmail.trim();
+    if (typeof raw.maintenanceEmail === "string" && raw.maintenanceEmail.trim()) {
+      maintenanceEmail = raw.maintenanceEmail.trim();
     }
 
     if (typeof raw.notifyTechnician === "boolean") {
       notifyTechnician = raw.notifyTechnician;
     }
 
-    if (typeof raw.notifyManagement === "boolean") {
-      notifyManagement = raw.notifyManagement;
+    if (typeof raw.notifyMaintenance === "boolean") {
+      notifyMaintenance = raw.notifyMaintenance;
     }
   }
 
@@ -148,9 +148,9 @@ function sanitizeSettings(raw) {
     detectionIntervalSec,
     brokerUrl,
     technicianEmail,
-    managementEmail,
+    maintenanceEmail,
     notifyTechnician,
-    notifyManagement
+    notifyMaintenance
   };
 }
 
@@ -312,8 +312,8 @@ function isAdmin() {
   return Boolean(currentUser && currentUser.role === "Admin");
 }
 
-function isSystemManagement() {
-  return Boolean(currentUser && currentUser.role === "System Management");
+function isSystemMaintenance() {
+  return Boolean(currentUser && currentUser.role === "System Maintenance");
 }
 
 function isTechnician() {
@@ -321,7 +321,7 @@ function isTechnician() {
 }
 
 function canManageWires() {
-  return isAdmin() || isSystemManagement();
+  return isAdmin() || isSystemMaintenance();
 }
 
 function canEditSystemSettings() {
@@ -369,9 +369,9 @@ const maxChannelsInput = $("maxChannelsInput");
 const detectionIntervalInput = $("detectionIntervalInput");
 const brokerUrlInput = $("brokerUrlInput");
 const technicianEmailInput = $("technicianEmailInput");
-const managementEmailInput = $("managementEmailInput");
+const maintenanceEmailInput = $("maintenanceEmailInput");
 const notifyTechnicianCheck = $("notifyTechnicianCheck");
-const notifyManagementCheck = $("notifyManagementCheck");
+const notifyMaintenanceCheck = $("notifyMaintenanceCheck");
 const settingsMsg = $("settingsMsg");
 
 function showToast(message, type = "info") {
@@ -473,7 +473,7 @@ logoutBtn.addEventListener("click", () => {
     try { mqttClient.end(); } catch (e) { /* ignore */ }
     mqttClient = null;
   }
-  document.body.classList.remove("role-admin", "role-management", "role-technician");
+  document.body.classList.remove("role-admin", "role-maintenance", "role-technician");
   currentUser = null;
   latestWireData = {};
   previousStatuses = {};
@@ -489,7 +489,7 @@ logoutBtn.addEventListener("click", () => {
 });
 
 function applyRoleLayout() {
-  document.body.classList.remove("role-admin", "role-management", "role-technician");
+  document.body.classList.remove("role-admin", "role-maintenance", "role-technician");
   const badge = $("userDisplay");
   badge.className = "role-pill";
   badge.textContent = `${currentUser.username} · ${currentUser.role}`;
@@ -500,11 +500,11 @@ function applyRoleLayout() {
     $("roleBannerTitle").textContent = "Admin Control Workspace";
     $("roleBannerDesc").textContent = "Full access to wire add/rename/delete, channel, interval, and broker settings, EmailJS alerts, exports, and history clearing.";
     $("wireSectionTitle").textContent = "Wire status & diagnostics";
-  } else if (isSystemManagement()) {
-    document.body.classList.add("role-management");
-    badge.classList.add("management");
-    $("roleBannerTitle").textContent = "System Management Workspace";
-    $("roleBannerDesc").textContent = "Operational view for managing wire channels, polling interval, Technician & System Management alerts, and CSV exports.";
+  } else if (isSystemMaintenance()) {
+    document.body.classList.add("role-maintenance");
+    badge.classList.add("maintenance");
+    $("roleBannerTitle").textContent = "System Maintenance Workspace";
+    $("roleBannerDesc").textContent = "Operational view for managing wire channels, polling interval, Technician & System Maintenance alerts, and CSV exports.";
     $("wireSectionTitle").textContent = "Managed wire lines";
   } else {
     document.body.classList.add("role-technician");
@@ -523,7 +523,7 @@ function applyRoleLayout() {
 
   $("maxChannelsCard").classList.toggle("hidden", !isAdmin());
   $("brokerUrlCard").classList.toggle("hidden", !isAdmin());
-  $("detectionIntervalCard").classList.toggle("hidden", !isAdmin() && !isSystemManagement());
+  $("detectionIntervalCard").classList.toggle("hidden", !isAdmin() && !isSystemMaintenance());
 
   syncFaultsOnlyButton();
 }
@@ -570,8 +570,8 @@ function applySettingsLabels() {
       : "Off";
 
   $("mgmtEmailBadge").textContent =
-    settings.notifyManagement
-      ? settings.managementEmail
+    settings.notifyMaintenance
+      ? settings.maintenanceEmail
       : "Off";
 
   if (!currentUser) return;
@@ -579,7 +579,7 @@ function applySettingsLabels() {
   if (isAdmin()) {
     $("roleNotice").textContent =
       `Admin mode: manage up to ${settings.maxChannels} channels, MQTT communication settings, email notifications, and database records.`;
-  } else if (isSystemManagement()) {
+  } else if (isSystemMaintenance()) {
     $("roleNotice").textContent =
       `System Maintenance mode: manage wire channels, continuity monitoring settings, email notifications, and testing records.`;
   } else {
@@ -650,7 +650,7 @@ function renderWires() {
     const id = `wire${w.channel}`;
     const v = wireView(id);
     const showEdit = canManageWires();
-    const showRaw = isAdmin() || isSystemManagement();
+    const showRaw = isAdmin() || isSystemMaintenance();
 
     return `
       <article class="wire-card ${v.cls}" id="card-${id}" style="--wire:${esc(wireColor(w.channel))}">
@@ -911,9 +911,9 @@ function openSettingsModal() {
   detectionIntervalInput.value = String(settings.detectionIntervalSec);
   brokerUrlInput.value = settings.brokerUrl;
   technicianEmailInput.value = settings.technicianEmail;
-  managementEmailInput.value = settings.managementEmail;
+  maintenanceEmailInput.value = settings.maintenanceEmail;
   notifyTechnicianCheck.checked = settings.notifyTechnician;
-  notifyManagementCheck.checked = settings.notifyManagement;
+  notifyMaintenanceCheck.checked = settings.notifyMaintenance;
   if (!settingsDialog.open) {
     settingsDialog.showModal();
   }
@@ -928,9 +928,9 @@ $("resetSettingsBtn").addEventListener("click", () => {
   detectionIntervalInput.value = String(DEFAULT_DETECTION_INTERVAL_SEC);
   brokerUrlInput.value = DEFAULT_BROKER_URL;
   technicianEmailInput.value = DEFAULT_TECHNICIAN_EMAIL;
-  managementEmailInput.value = DEFAULT_MANAGEMENT_EMAIL;
+  maintenanceEmailInput.value = DEFAULT_MAINTENANCE_EMAIL;
   notifyTechnicianCheck.checked = true;
-  notifyManagementCheck.checked = true;
+  notifyMaintenanceCheck.checked = true;
   showSettingsMsg("Defaults loaded. Click Save settings to apply.", true);
 });
 
@@ -942,9 +942,9 @@ settingsForm.addEventListener("submit", async event => {
   const nextInterval = Number(detectionIntervalInput.value);
   const nextBroker = isAdmin() ? brokerUrlInput.value.trim() : settings.brokerUrl;
   const nextTechEmail = technicianEmailInput.value.trim();
-  const nextMgmtEmail = managementEmailInput.value.trim();
+  const nextMgmtEmail = maintenanceEmailInput.value.trim();
   const nextNotifyTech = notifyTechnicianCheck.checked;
-  const nextNotifyMgmt = notifyManagementCheck.checked;
+  const nextNotifyMgmt = notifyMaintenanceCheck.checked;
 
   if (!Number.isInteger(nextMax) || nextMax < 1 || nextMax > HARD_MAX_CHANNELS) {
     return showSettingsMsg(`Maximum channels must be a whole number from 1 to ${HARD_MAX_CHANNELS}.`);
@@ -959,7 +959,7 @@ settingsForm.addEventListener("submit", async event => {
     return showSettingsMsg("Enter a valid Technician email address.");
   }
   if (nextNotifyMgmt && !nextMgmtEmail.includes("@")) {
-    return showSettingsMsg("Enter a valid System Management email address.");
+    return showSettingsMsg("Enter a valid System Maintenance email address.");
   }
 
   let removedCount = 0;
@@ -984,9 +984,9 @@ settingsForm.addEventListener("submit", async event => {
       detectionIntervalSec: nextInterval,
       brokerUrl: nextBroker || DEFAULT_BROKER_URL,
       technicianEmail: nextTechEmail || DEFAULT_TECHNICIAN_EMAIL,
-      managementEmail: nextMgmtEmail || DEFAULT_MANAGEMENT_EMAIL,
+      maintenanceEmail: nextMgmtEmail || DEFAULT_MAINTENANCE_EMAIL,
       notifyTechnician: nextNotifyTech,
-      notifyManagement: nextNotifyMgmt
+      notifyMaintenance: nextNotifyMgmt
     };
 
     await saveSettingsToDB();
@@ -1066,7 +1066,7 @@ function requestTest(channels) {
 }
 
 // ==========================================
-// REAL EMAILJS DISPATCH (TECHNICIAN & SYSTEM MANAGEMENT)
+// REAL EMAILJS DISPATCH (TECHNICIAN & SYSTEM MAINTENANCE)
 // ==========================================
 async function dispatchFaultNotifications(label, isTest = false) {
   if (typeof emailjs === "undefined") {
@@ -1078,12 +1078,12 @@ async function dispatchFaultNotifications(label, isTest = false) {
   if (settings.notifyTechnician && settings.technicianEmail) {
     recipients.push({ role: "Technician", to_email: settings.technicianEmail });
   }
-  if (settings.notifyManagement && settings.managementEmail) {
-    recipients.push({ role: "System Management", to_email: settings.managementEmail });
+  if (settings.notifyMaintenance && settings.maintenanceEmail) {
+    recipients.push({ role: "System Maintenance", to_email: settings.maintenanceEmail });
   }
 
   if (!recipients.length) {
-    showToast("Turn on Technician or System Management email in Settings first.", "err");
+    showToast("Turn on Technician or System Maintenance email in Settings first.", "err");
     return;
   }
 

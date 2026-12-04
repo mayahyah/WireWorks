@@ -164,7 +164,7 @@ body.role-admin .topbar {
   border-bottom: 2px solid #2563eb;
 }
 
-body.role-management .topbar {
+body.role-maintenance .topbar {
   border-bottom: 2px solid #0891b2;
 }
 
@@ -466,7 +466,7 @@ summary {
   color: #dbeafe;
 }
 
-.role-pill.management {
+.role-pill.maintenance {
   background: rgba(8, 145, 178, 0.25);
   border-color: rgba(103, 232, 249, 0.45);
   color: #cffafe;
