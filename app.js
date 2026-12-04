@@ -297,11 +297,11 @@ function hasWire(channel) {
 
 function esc(text) {
   return String(text ?? "").replace(/[&<>"']/g, c => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
+    "&": "&",
+    "<": "<",
+    ">": ">",
+    '"': '"',
+    "'": "'"
   }[c]));
 }
 
@@ -552,39 +552,51 @@ function initializeDashboard() {
 }
 
 function applySettingsLabels() {
-  $("intervalBadge").textContent =
-    `Interval: ${settings.detectionIntervalSec}s`;
+  const intervalBadge = $("intervalBadge");
+  if (intervalBadge) {
+    intervalBadge.textContent = `Interval: ${settings.detectionIntervalSec}s`;
+  }
 
-  $("thresholdBadge").textContent =
-    "Continuity Monitoring Active";
+  const thresholdBadge = $("thresholdBadge");
+  if (thresholdBadge) {
+    thresholdBadge.textContent = "Continuity Monitoring Active";
+  }
 
-  $("maxChannelsLabel").textContent =
-    `${settings.maxChannels} Configured`;
+  const maxChannelsLabel = $("maxChannelsLabel");
+  if (maxChannelsLabel) {
+    maxChannelsLabel.textContent = `${settings.maxChannels} Configured`;
+  }
 
-  $("detectionMeta").textContent =
-    `Detection every ${settings.detectionIntervalSec}s`;
+  const detectionMeta = $("detectionMeta");
+  if (detectionMeta) {
+    detectionMeta.textContent = `Detection every ${settings.detectionIntervalSec}s`;
+  }
 
-  $("techEmailBadge").textContent =
-    settings.notifyTechnician
+  const techEmailBadge = $("techEmailBadge");
+  if (techEmailBadge) {
+    techEmailBadge.textContent = settings.notifyTechnician
       ? settings.technicianEmail
       : "Off";
+  }
 
-  $("mgmtEmailBadge").textContent =
-    settings.notifyMaintenance
+  const maintenanceEmailBadge = $("maintenanceEmailBadge");
+  if (maintenanceEmailBadge) {
+    maintenanceEmailBadge.textContent = settings.notifyMaintenance
       ? settings.maintenanceEmail
       : "Off";
+  }
 
   if (!currentUser) return;
 
+  const roleNotice = $("roleNotice");
+  if (!roleNotice) return;
+
   if (isAdmin()) {
-    $("roleNotice").textContent =
-      `Admin mode: manage up to ${settings.maxChannels} channels, MQTT communication settings, email notifications, and database records.`;
+    roleNotice.textContent = `Admin mode: manage up to ${settings.maxChannels} channels, MQTT communication settings, email notifications, and database records.`;
   } else if (isSystemMaintenance()) {
-    $("roleNotice").textContent =
-      `System Maintenance mode: manage wire channels, continuity monitoring settings, email notifications, and testing records.`;
+    roleNotice.textContent = "System Maintenance mode: manage wire channels, continuity monitoring settings, email notifications, and testing records.";
   } else {
-    $("roleNotice").textContent =
-      `Technician mode: monitor continuity faults and export monitoring records.`;
+    roleNotice.textContent = "Technician mode: monitor continuity faults and export monitoring records.";
   }
 }
 
@@ -687,8 +699,10 @@ function updateWireCard(channel) {
   const v = wireView(id);
   card.className = `wire-card ${v.cls}`;
   const statusEl = $(`status-${id}`);
-  statusEl.className = `status ${v.cls}`;
-  statusEl.textContent = v.text;
+  if (statusEl) {
+    statusEl.className = `status ${v.cls}`;
+    statusEl.textContent = v.text;
+  }
   const rawEl = $(`raw-${id}`);
   if (rawEl) rawEl.textContent = v.raw;
 }
@@ -942,9 +956,9 @@ settingsForm.addEventListener("submit", async event => {
   const nextInterval = Number(detectionIntervalInput.value);
   const nextBroker = isAdmin() ? brokerUrlInput.value.trim() : settings.brokerUrl;
   const nextTechEmail = technicianEmailInput.value.trim();
-  const nextMgmtEmail = maintenanceEmailInput.value.trim();
+  const nextMaintenanceEmail = maintenanceEmailInput.value.trim();
   const nextNotifyTech = notifyTechnicianCheck.checked;
-  const nextNotifyMgmt = notifyMaintenanceCheck.checked;
+  const nextNotifyMaintenance = notifyMaintenanceCheck.checked;
 
   if (!Number.isInteger(nextMax) || nextMax < 1 || nextMax > HARD_MAX_CHANNELS) {
     return showSettingsMsg(`Maximum channels must be a whole number from 1 to ${HARD_MAX_CHANNELS}.`);
@@ -958,7 +972,7 @@ settingsForm.addEventListener("submit", async event => {
   if (nextNotifyTech && !nextTechEmail.includes("@")) {
     return showSettingsMsg("Enter a valid Technician email address.");
   }
-  if (nextNotifyMgmt && !nextMgmtEmail.includes("@")) {
+  if (nextNotifyMaintenance && !nextMaintenanceEmail.includes("@")) {
     return showSettingsMsg("Enter a valid System Maintenance email address.");
   }
 
@@ -984,9 +998,9 @@ settingsForm.addEventListener("submit", async event => {
       detectionIntervalSec: nextInterval,
       brokerUrl: nextBroker || DEFAULT_BROKER_URL,
       technicianEmail: nextTechEmail || DEFAULT_TECHNICIAN_EMAIL,
-      maintenanceEmail: nextMgmtEmail || DEFAULT_MAINTENANCE_EMAIL,
+      maintenanceEmail: nextMaintenanceEmail || DEFAULT_MAINTENANCE_EMAIL,
       notifyTechnician: nextNotifyTech,
-      notifyMaintenance: nextNotifyMgmt
+      notifyMaintenance: nextNotifyMaintenance
     };
 
     await saveSettingsToDB();
